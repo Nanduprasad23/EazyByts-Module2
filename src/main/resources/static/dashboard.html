@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trading Dashboard</title>
+
+    <style>
+        body {
+            font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #0b132b;
+            color: #ffffff;
+            margin: 0;
+            padding: 0;
+        }
+
+        header {
+            background-color: #1c2541;
+            padding: 15px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        header h1 {
+            margin: 0;
+            font-size: 22px;
+        }
+
+        .logout-btn {
+            background: #ef233c;
+            border: none;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+
+        .logout-btn:hover {
+            background: #d90429;
+        }
+
+        .container {
+            padding: 30px;
+        }
+
+        .balance-card {
+            background-color: #3a506b;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .balance-card h2 {
+            font-size: 20px;
+            margin-bottom: 10px;
+        }
+
+        .trade-section {
+            background-color: #1c2541;
+            padding: 25px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+        }
+
+        .trade-section h3 {
+            margin-top: 0;
+            color: #5bc0be;
+        }
+
+        .trade-section input, 
+        .trade-section select, 
+        .trade-section button {
+            padding: 10px;
+            border: none;
+            border-radius: 6px;
+            margin-right: 10px;
+            margin-bottom: 10px;
+            font-size: 15px;
+        }
+
+        .trade-section input, .trade-section select {
+            width: 150px;
+        }
+
+        .trade-section button {
+            background-color: #5bc0be;
+            color: #000;
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .trade-section button:hover {
+            background-color: #0b8793;
+            color: white;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background-color: #1c2541;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        th, td {
+            padding: 12px;
+            text-align: center;
+        }
+
+        th {
+            background-color: #3a506b;
+            color: #5bc0be;
+        }
+
+        tr:nth-child(even) {
+            background-color: #3a506b;
+        }
+
+        tr:hover {
+            background-color: #5bc0be;
+            color: #000;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Trading Dashboard</h1>
+        <button class="logout-btn" id="logoutBtn">Logout</button>
+    </header>
+
+    <div class="container">
+        <div class="balance-card">
+            <h2>Account Balance</h2>
+            <h1>$<span id="balance">0.00</span></h1>
+        </div>
+
+        <div class="trade-section">
+            <h3>Execute a Trade</h3>
+            <input type="text" id="symbol" placeholder="Stock Symbol (e.g. AAPL)">
+            <input type="number" id="quantity" placeholder="Quantity" min="1">
+            <input type="number" id="price" placeholder="Price" step="0.01" min="0">
+            <select id="type">
+                <option value="BUY">BUY</option>
+                <option value="SELL">SELL</option>
+            </select>
+            <button id="tradeBtn">Execute</button>
+        </div>
+
+        <div class="trade-history">
+            <h3>Trade History</h3>
+            <table id="portfolioTable">
+                <thead>
+                    <tr>
+                        <th>Stock</th>
+                        <th>Quantity</th>
+                        <th>Price</th>
+                        <th>Type</th>
+                        <th>Time</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+    const token = localStorage.getItem("token"); // JWT from login
+
+    if (!token) {
+        alert("Not logged in! Redirecting to login page...");
+        window.location.href = "login.html";
+    }
+
+    // Decode JWT payload to get username
+    function parseJwt(token) {
+        let base64Url = token.split('.')[1];
+        let base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+        let jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
+            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
+        }).join(''));
+        return JSON.parse(jsonPayload);
+    };
+
+    const payload = parseJwt(token);
+    const username = payload.sub;
+
+    // Execute trade
+    document.getElementById("tradeBtn").addEventListener("click", async () => {
+        const symbol = document.getElementById("symbol").value;
+        const quantity = parseInt(document.getElementById("quantity").value);
+        const price = parseFloat(document.getElementById("price").value);
+        const type = document.getElementById("type").value;
+
+        if (!symbol || !quantity || !price) {
+            alert("Please fill all fields");
+            return;
+        }
+
+        try {
+            const res = await fetch("/api/trades/execute", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${token}`
+                },
+                body: JSON.stringify({ stockSymbol: symbol, quantity, price, type })
+            });
+
+            const data = await res.json();
+
+            if (res.ok) {
+                alert("Trade executed successfully!");
+                loadPortfolio();
+            } else {
+                alert(data.message || data.error);
+            }
+        } catch (err) {
+            console.error(err);
+            alert("Error connecting to server");
+        }
+    });
+
+    // Load portfolio table and user balance
+    async function loadPortfolio() {
+        try {
+            // Fetch trades
+            const res = await fetch("/api/trades/portfolio", {
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            const trades = await res.json();
+
+            // Populate table
+            const tbody = document.querySelector("#portfolioTable tbody");
+            tbody.innerHTML = "";
+
+            trades.forEach(t => {
+                const row = `<tr>
+                    <td>${t.stockSymbol}</td>
+                    <td>${t.quantity}</td>
+                    <td>${t.price}</td>
+                    <td>${t.type}</td>
+                    <td>${new Date(t.tradeTime).toLocaleString()}</td>
+                </tr>`;
+                tbody.innerHTML += row;
+            });
+
+            // Fetch user balance
+            const userRes = await fetch("/api/users/me", {
+                headers: { "Authorization": `Bearer ${token}` }
+            });
+            const userData = await userRes.json();
+            document.getElementById("balance").innerText = userData.balance.toFixed(2);
+
+        } catch (err) {
+            console.error(err);
+        }
+    }
+
+    // Load portfolio on page load
+    loadPortfolio();
+</script>
+
+</body>
+</html>
